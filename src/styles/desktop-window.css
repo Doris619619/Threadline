@@ -230,6 +230,35 @@ body:has(dialog[open], [aria-modal='true'], :popover-open)
   border-color: var(--border);
 }
 
+/* 高倍缩放下先让出应用名的空间，保留单行入口和原生窗口按钮的完整点击区域。 */
+@media (max-width: 480px) {
+  .full-window-chrome {
+    padding-inline: 6px;
+  }
+  .full-window-caption {
+    visibility: hidden;
+    width: 0;
+  }
+  .full-window-entries {
+    gap: 3px;
+  }
+  .full-window-entries button {
+    flex-shrink: 0;
+    padding-inline: 4px;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+}
+@media (max-width: 380px) {
+  .full-window-entries button.desktop-update-trigger {
+    min-width: 28px;
+    width: 28px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+}
+
 @media (max-width: 760px) {
   .tl-window.mode-full {
     display: block;
