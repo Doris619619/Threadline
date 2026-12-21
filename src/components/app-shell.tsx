@@ -44,6 +44,7 @@ import { useOptionalTogether } from '@/features/together/state';
 import { togetherCopy } from '@/features/together/copy';
 import { getMainDesktopBridge } from '@/lib/desktop-bridge';
 import { openTimerStation } from '@/features/tasks/hooks/use-timer-station';
+import { openMemoWindow, useMemoWindow } from '@/features/memo/use-memo-window';
 
 /** Open the native date popup for the full visible control; unsupported/restricted browsers keep their native input behavior. */
 function openWorkspaceDatePicker(input: HTMLInputElement): boolean {
@@ -183,6 +184,11 @@ function FullWindowChrome() {
       <span className="full-window-caption">Threadline</span>
       <div className="full-window-entries">
         <DesktopUpdateEntry />
+        {getMainDesktopBridge()?.memoControl && (
+          <button type="button" onClick={openMemoWindow} title="在小窗打开备忘录">
+            备忘录
+          </button>
+        )}
         {getMainDesktopBridge()?.timerStationControl && (
           <button type="button" onClick={openTimerStation}>
             计时站
@@ -266,6 +272,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useAccountTimezone();
   const [dateSelection, setDateSelection] = useState<string | null>(null);
   const selectedDate = dateSelection ?? today;
+  const memoError = useMemoWindow(selectedDate);
   /** 今天保持跟随账号时钟，手选历史日期保持原值。 */
   const setSelectedDate: React.Dispatch<React.SetStateAction<string>> = (value) => {
     setDateSelection((previous) => {
@@ -291,6 +298,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         style={isEdgeCollapsed ? { display: 'none' } : undefined}
       >
         {!isCompact && isNativeDesktop && <FullWindowChrome />}
+        {memoError && <p role="alert">{memoError}</p>}
         <div className="tl-window-body">
           {!isCompact && (
             <aside className="tl-sidebar">

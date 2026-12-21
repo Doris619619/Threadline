@@ -1,6 +1,7 @@
 /** @fileoverview 计时站原生生命周期；与工作站、完整工作台互斥显示，同源展示共用唯一计时会话。 */
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import type { IpcMainInvokeEvent } from 'electron';
+import { createMemoWindowPolicy } from './memo-window.cjs';
 import {
   createStationGeometry,
   STATION_MIN_HEIGHT,
@@ -99,7 +100,10 @@ export function attachTimerStation(
   };
   main.on('show', onOwnerReveal);
   main.on('restore', onOwnerReveal);
+  // Electron 每个 webContents 只有一个打开策略，两个精确白名单共用此入口。
+  const memo = createMemoWindowPolicy(main, url, preload, icon);
   main.webContents.setWindowOpenHandler((details) => {
+    if (details.frameName === 'threadline-memo') return memo.open(details);
     if (
       details.url !== url ||
       details.frameName !== 'threadline-timer-station' ||
@@ -145,7 +149,11 @@ export function attachTimerStation(
       },
     };
   });
-  main.webContents.on('did-create-window', (child) => {
+  main.webContents.on('did-create-window', (child, details) => {
+    if (details.frameName === 'threadline-memo') {
+      memo.attach(child);
+      return;
+    }
     station = child;
     geometry = createStationGeometry(child);
     configured = false;

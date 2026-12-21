@@ -80,6 +80,7 @@ export type ThreadlineDesktopBridge =
   | (DesktopUpdateBridge & {
       environment: 'electron';
       role: 'main';
+      memoControl?: (action: 'focus') => Promise<void>;
       timerStationControl?: (command: TimerStationCommand) => Promise<void>;
       getAutoStartState: () => Promise<AutoStartState>;
       setAutoStartEnabled: (enabled: boolean) => Promise<AutoStartState>;
@@ -117,6 +118,11 @@ export type ThreadlineDesktopBridge =
       ) => Unsubscribe;
     })
   | { environment: 'electron'; role: 'timer-station' }
+  | {
+      environment: 'electron';
+      role: 'memo';
+      memoControl: (action: 'show' | 'minimize' | 'pin' | 'unpin') => Promise<void>;
+    }
   | {
       environment: 'electron';
       role: 'edge-tab';

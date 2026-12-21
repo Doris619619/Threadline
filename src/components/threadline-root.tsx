@@ -10,6 +10,13 @@ import { DesktopEdgeSurface } from '@/components/desktop-edge-surface';
 import { DesktopTimerStationSurface } from '@/components/desktop-timer-station-surface';
 import { getThreadlineDesktopBridge } from '@/lib/desktop-bridge';
 
+const DesktopMemoWindow = dynamic(
+  () =>
+    import('@/features/memo/desktop-memo-window').then(
+      (module) => module.DesktopMemoWindow,
+    ),
+  { ssr: false },
+);
 const DesktopMainRuntime = dynamic(
   () =>
     import('@/components/desktop-main-runtime').then(
@@ -29,6 +36,7 @@ const serverRole = () => 'boot' as const;
 export function ThreadlineRoot() {
   const role = useSyncExternalStore(subscribeRole, clientRole, serverRole);
   if (role === 'boot') return null;
+  if (role === 'memo') return <DesktopMemoWindow />;
   if (role === 'timer-station') return <DesktopTimerStationSurface />;
   return role === 'edge-tab' ? <DesktopEdgeSurface /> : <DesktopMainRuntime />;
 }
