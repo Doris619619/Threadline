@@ -1,7 +1,28 @@
 /** @fileoverview 在当前窗口保留未确认的备忘录会话，存储不可用时内部导航也不会丢失输入。 */
 'use client';
 import { workspaceStorageKey } from '@/lib/workspace-runtime';
-import type { MemoSession } from './memo-session';
+import { MemoSession } from './memo-session';
+import { MemoDrafts } from './memo-drafts';
+import {
+  createCloudMemoRepository,
+  createLocalMemoRepository,
+} from './memo-repository';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+/** 两个编辑入口都从主窗口取得会话，仅首次打开创建对应账号和日期的仓储。 */
+export function getMemoSession(owner: string, date: string, client?: SupabaseClient) {
+  return retainMemoSession(
+    owner,
+    date,
+    () =>
+      new MemoSession(
+        client
+          ? createCloudMemoRepository(client, owner, date)
+          : createLocalMemoRepository(date),
+        new MemoDrafts(owner, date, () => window.localStorage),
+      ),
+  );
+}
 
 const sessions = new Map<string, MemoSession>();
 let unloadGuardInstalled = false;
@@ -35,7 +56,13 @@ export function retainMemoSession(
   for (const [oldKey, oldSession] of sessions) {
     if (sessions.size <= 16) break;
     const state = oldSession.getSnapshot();
-    if (oldKey !== key && state.ready && !state.dirty && !state.saving)
+    if (
+      oldKey !== key &&
+      !oldSession.inUse &&
+      state.ready &&
+      !state.dirty &&
+      !state.saving
+    )
       sessions.delete(oldKey);
   }
   return session;

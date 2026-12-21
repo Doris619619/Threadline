@@ -42,6 +42,11 @@ export class MemoSession {
   /** React 外部 store 只在状态真正发布时得到新快照。 */
   getSnapshot = (): MemoState => this.state;
 
+  /** 小窗可能仍在编辑首页已切走的日期，有订阅者的会话不可从缓存淘汰。 */
+  get inUse() {
+    return this.listeners.size > 0;
+  }
+
   /** 编辑器与状态提示共享一个订阅，不让每次按键重渲染整个工作台。 */
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

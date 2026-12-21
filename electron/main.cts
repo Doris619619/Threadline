@@ -46,6 +46,7 @@ import { applyFramelessGeometry, readFramelessGeometry } from './window-geometry
 import { registerDesktopUpdates } from './desktop-updates.cjs';
 import { registerAutoStart } from './auto-start.cjs';
 import { registerDesktopZoom } from './zoom-controls.cjs';
+import { registerMemoWindowIpc } from './memo-window.cjs';
 
 // Windows/Linux 默认菜单会占用紧凑窗口的标题区域，必须在 app ready 前移除。
 Menu.setApplicationMenu(null);
@@ -1189,6 +1190,7 @@ function bootstrapApplication(): void {
       registerRendererProtocol();
       registerDesktopIpc();
       registerTimerStationIpc();
+      registerMemoWindowIpc();
       registerAutoStart((event) => isTrustedSender(event, 'main'));
       registerDesktopUpdates(
         () => mainWindow,

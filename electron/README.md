@@ -2,6 +2,8 @@
 
 # Electron desktop shell
 
+- `memo-window.cts` 管理 Windows 备忘录小窗的原生尺寸、置顶、最小化及关闭恢复。与计时站共用主窗口的打开白名单，校验精确地址、窗口名及顶层来源。备忘录子页面只挂载正文编辑器，通过同源主窗获取当前账号与日期的会话，正文不经 URL 或 IPC 传递。主窗重载、退出或崩溃时销毁子窗。
+
 - `main.cts`：仅负责应用生命周期、受限 renderer 加载、BrowserWindow 创建，以及经过协议校验的系统 `mailto:` 外链。
 - `compact-controls.cts`：校验便签内容高度、原生贴边拖动、显示器位置恢复与主题图标；仅保存设备偏好。
 - `zoom-controls.cts`：仅主窗口响应 Ctrl 加减号与 Ctrl+0，通过 Electron 44 的独立 WebContents 缩放避免改变同源贴边入口；不新增 Renderer IPC。

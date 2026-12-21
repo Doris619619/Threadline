@@ -9,19 +9,15 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { BookOpen, Ellipsis, Pencil } from 'lucide-react';
+import { BookOpen, Ellipsis, Pencil, PictureInPicture2 } from 'lucide-react';
 import { Surface } from '@/components/ui/surface';
 import { useOptionalCloudRuntime } from '@/features/auth/cloud-runtime-provider';
 import { TaskActionsPopover } from '@/features/tasks/components/task-actions-popover';
 import { usesLocalWorkspace } from '@/lib/workspace-runtime';
-import {
-  createCloudMemoRepository,
-  createLocalMemoRepository,
-  type MemoRepository,
-} from './memo-repository';
-import { MemoDrafts } from './memo-drafts';
-import { MemoSession } from './memo-session';
-import { retainMemoSession } from './memo-session-registry';
+import { getMainDesktopBridge } from '@/lib/desktop-bridge';
+import type { MemoSession, MemoState } from './memo-session';
+import { getMemoSession } from './memo-session-registry';
+import { openMemoWindow } from './use-memo-window';
 import { createMemoExtensions } from './memo-extensions';
 import { EMPTY_MEMO, parseMemoDocument, sameMemo } from './memo-document';
 import { MemoToolbar } from './memo-toolbar';
@@ -31,55 +27,45 @@ export function TodayMemoPanel({ date }: { date: string }) {
   const cloud = useOptionalCloudRuntime();
   const local = usesLocalWorkspace();
   const owner = local ? 'local' : cloud?.user.id;
-  const repository = useMemo(
+  const session = useMemo(
     () =>
-      local
-        ? createLocalMemoRepository(date)
-        : cloud
-          ? createCloudMemoRepository(cloud.client, cloud.user.id, date)
-          : null,
-    [cloud, date, local],
+      owner ? getMemoSession(owner, date, local ? undefined : cloud?.client) : null,
+    [cloud?.client, date, local, owner],
   );
-  if (!owner || !repository)
+  if (!session)
     return (
       <Surface className="memo-panel">
         <h2>今日备忘录</h2>
         <p role="alert">请登录后使用备忘录。</p>
       </Surface>
     );
-  return (
-    <MemoEditor
-      key={`${owner}:${date}`}
-      owner={owner}
-      date={date}
-      repository={repository}
-    />
-  );
+  return <MemoEditor key={`${owner}:${date}`} date={date} session={session} />;
 }
 
 /** 编辑器只处理当前日期；每次输入同步落草稿，失焦或离开时立即启动剩余提交。 */
-function MemoEditor({
-  owner,
+export function MemoEditor({
+  detached = false,
   date,
-  repository,
+  session,
 }: {
-  owner: string;
+  detached?: boolean;
   date: string;
-  repository: MemoRepository;
+  session: MemoSession;
 }) {
-  const [session] = useState(() =>
-    retainMemoSession(
-      owner,
-      date,
-      () =>
-        new MemoSession(
-          repository,
-          new MemoDrafts(owner, date, () => window.localStorage),
-        ),
-    ),
+  /** 原生子窗销毁时 React 不一定卸载，显式释放主窗持有的跨窗口订阅。 */
+  const subscribe = useMemo(
+    () => (listener: () => void) => {
+      const unsubscribe = session.subscribe(listener);
+      if (detached) window.addEventListener('pagehide', unsubscribe, { once: true });
+      return () => {
+        window.removeEventListener('pagehide', unsubscribe);
+        unsubscribe();
+      };
+    },
+    [session, detached],
   );
   const state = useSyncExternalStore(
-    session.subscribe,
+    subscribe,
     session.getSnapshot,
     session.getSnapshot,
   );
@@ -135,10 +121,12 @@ function MemoEditor({
       else refresh();
     };
     window.addEventListener('online', refresh);
+    window.addEventListener('pagehide', session.flush);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', visibility);
     return () => {
       window.removeEventListener('online', refresh);
+      window.removeEventListener('pagehide', session.flush);
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', visibility);
       void session.flush();
@@ -149,7 +137,11 @@ function MemoEditor({
     if (!editor || !state.ready) return;
     try {
       if (!sameMemo(editor.getJSON() as typeof EMPTY_MEMO, state.content))
-        editor.commands.setContent(state.content, { emitUpdate: false });
+        editor
+          .chain()
+          .setMeta('addToHistory', false)
+          .setContent(state.content, { emitUpdate: false })
+          .run();
     } catch {
       /* 过大的未保存输入保持在编辑器中，不能被旧快照静默覆盖。 */
     }
@@ -160,6 +152,8 @@ function MemoEditor({
   }, [editor, reading, state.ready]);
 
   useEffect(() => {
+    // 子窗关闭后会话仍由主窗保护，不能因旧账号存储异常阻止退出时销毁子窗。
+    if (detached) return;
     /** 只有无法落盘的输入才阻止关闭；正常的待同步草稿可在下次打开继续提交。 */
     const preventLoss = (event: BeforeUnloadEvent) => {
       if (editorError || (state.dirty && state.storageError)) {
@@ -169,7 +163,7 @@ function MemoEditor({
     };
     window.addEventListener('beforeunload', preventLoss);
     return () => window.removeEventListener('beforeunload', preventLoss);
-  }, [editorError, state.dirty, state.storageError]);
+  }, [detached, editorError, state.dirty, state.storageError]);
 
   /** 复制当前编辑器内容，包含尚未提交的输入；权限失败不谎报成功。 */
   async function copyMarkdown() {
@@ -183,11 +177,39 @@ function MemoEditor({
     setMenuOpen(false);
   }
 
+  const body = (
+    <>
+      {!state.ready && (
+        <p className="memo-loading" role="status">
+          正在读取备忘录…
+        </p>
+      )}
+      <div
+        className="memo-editor"
+        hidden={!state.ready}
+        data-reading={reading || undefined}
+      >
+        <EditorContent editor={editor} />
+      </div>
+      <MemoFeedback session={session} state={state} editorError={editorError} />
+    </>
+  );
+  if (detached) return body;
   return (
     <Surface className="memo-panel" aria-labelledby={`${id}-title`}>
       <header className="memo-header">
         <h2 id={`${id}-title`}>今日备忘录</h2>
         <div className="memo-header-actions">
+          {getMainDesktopBridge()?.memoControl && (
+            <button
+              type="button"
+              aria-label="在小窗打开备忘录"
+              title="在小窗打开备忘录"
+              onClick={openMemoWindow}
+            >
+              <PictureInPicture2 size={17} />
+            </button>
+          )}
           <button
             type="button"
             aria-label={reading ? '编辑备忘录' : '阅读备忘录'}
@@ -239,41 +261,7 @@ function MemoEditor({
         </TaskActionsPopover>
       )}
       {editor && state.ready && !reading && <MemoToolbar editor={editor} />}
-      {!state.ready && (
-        <p className="memo-loading" role="status">
-          正在读取备忘录…
-        </p>
-      )}
-      <div
-        className="memo-editor"
-        hidden={!state.ready}
-        data-reading={reading || undefined}
-      >
-        <EditorContent editor={editor} />
-      </div>
-      {(state.error || state.storageError || editorError) && (
-        <div className="memo-feedback" role="alert">
-          <p>{editorError || state.storageError || state.error}</p>
-          {state.conflict ? (
-            <div>
-              <button type="button" onClick={session.keepDraft}>
-                保留我的版本
-              </button>
-              <button type="button" onClick={session.acceptRemote}>
-                采用云端版本
-              </button>
-            </div>
-          ) : state.error ? (
-            <button
-              type="button"
-              disabled={state.saving}
-              onClick={() => void session.refresh()}
-            >
-              重试同步
-            </button>
-          ) : null}
-        </div>
-      )}
+      {body}
       <footer className="memo-footer">
         <span>{date}</span>
         {notice && (
@@ -284,4 +272,39 @@ function MemoEditor({
       </footer>
     </Surface>
   );
+}
+
+/** 两个窗口都只在异常时显示同步反馈和冲突选择。 */
+function MemoFeedback({
+  session,
+  state,
+  editorError,
+}: {
+  session: MemoSession;
+  state: MemoState;
+  editorError: string;
+}) {
+  return state.error || state.storageError || editorError ? (
+    <div className="memo-feedback" role="alert">
+      <p>{editorError || state.storageError || state.error}</p>
+      {state.conflict ? (
+        <div>
+          <button type="button" onClick={session.keepDraft}>
+            保留我的版本
+          </button>
+          <button type="button" onClick={session.acceptRemote}>
+            采用云端版本
+          </button>
+        </div>
+      ) : state.error ? (
+        <button
+          type="button"
+          disabled={state.saving}
+          onClick={() => void session.refresh()}
+        >
+          重试同步
+        </button>
+      ) : null}
+    </div>
+  ) : null;
 }
